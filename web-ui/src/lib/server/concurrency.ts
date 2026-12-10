@@ -1,5 +1,5 @@
 import "server-only";
-import { getServerConfig } from "./config";
+import { MAX_CONCURRENCY } from "./config";
 import { ApiError } from "./errors";
 
 interface Waiter {
@@ -35,7 +35,7 @@ function makeRelease(): () => void {
 
 export async function acquireConcurrency(signal: AbortSignal): Promise<() => void> {
   if (signal.aborted) throw new ApiError("Yêu cầu đã bị hủy.", "CANCELLED", 499);
-  if (active < getServerConfig().maxConcurrency) {
+  if (active < MAX_CONCURRENCY) {
     active += 1;
     return makeRelease();
   }

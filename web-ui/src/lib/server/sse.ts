@@ -1,16 +1,12 @@
 import "server-only";
 import { ApiError, errorCode, safeErrorMessage } from "./errors";
+import { STREAM_IDLE_MS } from "./config";
 import type { AbortScope } from "./request";
 
 export interface ChatMeta {
   requestId: string;
   model?: string;
   promptVersion?: string;
-  contextDropped: number;
-  tokenEstimate: boolean;
-  tokenization?: string;
-  inputTokens?: number;
-  tool?: { name: string; status: string; capturedAt: string | null; data?: unknown; error?: unknown };
   sources?: unknown[];
   decision?: string;
   sapExport?: { confirmation: string; expiresAt: string; params: object };
@@ -67,12 +63,13 @@ export function proxyChatStream(
   if (!upstream.body) {
     scope.dispose();
     release();
-    throw new ApiError("Llama không trả về nội dung stream.", "UPSTREAM_EMPTY_STREAM", 502);
+    throw new ApiError("Mô hình không trả về nội dung stream.", "UPSTREAM_EMPTY_STREAM", 502);
   }
   const reader = upstream.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let finished = false;
+  let sawFinish = false;
   let clientCancelled = false;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -80,7 +77,7 @@ export function proxyChatStream(
       void (async () => {
         try {
           while (true) {
-            const { done, value } = await readWithTimeout(reader, 30000);
+            const { done, value } = await readWithTimeout(reader, STREAM_IDLE_MS);
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const frames = buffer.split(/\r?\n\r?\n/);
@@ -89,12 +86,13 @@ export function proxyChatStream(
               if (!frame.trim()) continue;
               if (isUpstreamErrorFrame(frame)) {
                 controller.enqueue(encoder.encode(`${frame.replace(/\r?\n/g, "\n")}\n\n`));
-                controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify({ error: { code: "UPSTREAM_ERROR", message: "Llama báo lỗi trong luồng trả lời." }, requestId })}\n\n`));
+                controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify({ error: { code: "UPSTREAM_ERROR", message: "Mô hình báo lỗi trong luồng trả lời." }, requestId })}\n\n`));
                 controller.enqueue(encoder.encode("data: [DONE]\n\n"));
                 finished = true;
                 break;
               }
               const isDone = frame.split(/\r?\n/).some((line) => line.trim() === "data: [DONE]");
+              if (hasFinishReason(frame)) sawFinish = true;
               controller.enqueue(encoder.encode(`${frame.replace(/\r?\n/g, "\n")}\n\n`));
               if (isDone) finished = true;
             }
@@ -103,14 +101,20 @@ export function proxyChatStream(
           buffer += decoder.decode();
           if (buffer.trim() && isUpstreamErrorFrame(buffer)) {
             controller.enqueue(encoder.encode(`${buffer.replace(/\r?\n/g, "\n")}\n\n`));
-            controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify({ error: { code: "UPSTREAM_ERROR", message: "Llama báo lỗi trong luồng trả lời." }, requestId })}\n\n`));
+            controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify({ error: { code: "UPSTREAM_ERROR", message: "Mô hình báo lỗi trong luồng trả lời." }, requestId })}\n\n`));
             controller.enqueue(encoder.encode("data: [DONE]\n\n"));
             finished = true;
           }
           if (buffer.trim() && !finished) {
             const isDone = buffer.split(/\r?\n/).some((line) => line.trim() === "data: [DONE]");
+            if (hasFinishReason(buffer)) sawFinish = true;
             controller.enqueue(encoder.encode(`${buffer.replace(/\r?\n/g, "\n")}\n\n`));
             if (isDone) finished = true;
+          }
+          // Many OpenAI-compatible gateways close the stream right after the finish_reason chunk without "data: [DONE]".
+          if (!finished && sawFinish) {
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            finished = true;
           }
           if (!finished) {
             controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify({ error: { code: "UPSTREAM_INCOMPLETE", message: "Luồng model kết thúc trước tín hiệu hoàn tất." }, requestId })}\n\n`));
@@ -157,6 +161,11 @@ async function readWithTimeout(
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/** True when a chunk carries a non-null finish_reason, i.e. the model has finished its answer. */
+function hasFinishReason(frame: string): boolean {
+  return /"finish_reason"\s*:\s*"[a-z_]+"/i.test(frame);
 }
 
 function isUpstreamErrorFrame(frame: string): boolean {

@@ -7,8 +7,7 @@ import { assertSameOrigin, createAbortScope } from "@/lib/server/request";
 
 /** Browser redirect target after the user signs in at the MCP server. Sends the user back to the MCP page. */
 function backToMcpPage(request: Request, result: "ok" | "error", message?: string): Response {
-  const lanOrigin = process.env.LOCAL_AI_LAN_ORIGIN;
-  const base = lanOrigin ?? new URL(oauthCallbackUrl(request)).origin;
+  const base = new URL(oauthCallbackUrl(request)).origin;
   const target = new URL("/mcp", base);
   target.searchParams.set("oauth", result);
   if (message) target.searchParams.set("message", message.slice(0, 160));
@@ -18,7 +17,7 @@ function backToMcpPage(request: Request, result: "ok" | "error", message?: strin
 export async function GET(request: Request): Promise<Response> {
   const scope = createAbortScope(request.signal, 20000);
   try {
-    assertSameOrigin(request, undefined, { navigation: true });
+    assertSameOrigin(request, { navigation: true });
     const params = new URL(request.url).searchParams;
     const remoteError = params.get("error");
     const state = params.get("state");

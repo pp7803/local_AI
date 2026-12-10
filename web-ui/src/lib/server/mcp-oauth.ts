@@ -8,9 +8,8 @@ import { patchMcpServer, requireMcpServer, type McpOAuthState } from "./mcp-serv
 export const OAUTH_CALLBACK_PATH = "/api/mcp/oauth/callback";
 const PENDING_TTL_MS = 10 * 60_000;
 
-/** Callback address for this request. `assertSameOrigin` has already limited the Host to loopback or the LAN origin. */
-export function oauthCallbackUrl(request: Request, lanOrigin: string | undefined = process.env.LOCAL_AI_LAN_ORIGIN): string {
-  if (lanOrigin) return new URL(OAUTH_CALLBACK_PATH, lanOrigin).toString();
+/** Callback address for this request. `assertSameOrigin` has already limited the Host to loopback. */
+export function oauthCallbackUrl(request: Request): string {
   const url = new URL(request.url);
   const host = request.headers.get("host") ?? url.host;
   return new URL(OAUTH_CALLBACK_PATH, `${url.protocol}//${host}`).toString();

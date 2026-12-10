@@ -8,13 +8,6 @@ export interface ChatMeta {
   inputTokens?: number;
   decision?: string;
   sapExport?: { confirmation: string; expiresAt: string; params: object };
-  tool?: {
-    name?: string;
-    status?: string;
-    capturedAt?: string | null;
-    data?: unknown;
-    error?: unknown;
-  };
   sources?: unknown[];
 }
 

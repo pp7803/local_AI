@@ -29,7 +29,6 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({
       requestId,
       status: "connected",
-      protocol: server.protocol,
       toolCount: probe.toolNames.length,
       toolNames: probe.toolNames,
       serverInstructions: probe.serverInstructions,

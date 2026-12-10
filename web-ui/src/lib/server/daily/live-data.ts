@@ -1,5 +1,5 @@
 import "server-only";
-import { normalizeVietnamese } from "../intent";
+import { normalizeVietnamese } from "../text";
 
 interface LiveTopic {
   pattern: RegExp;

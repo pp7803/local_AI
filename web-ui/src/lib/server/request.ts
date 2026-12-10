@@ -12,21 +12,11 @@ export function newRequestId(): string {
  * `navigation: true` checks only the Host (used by the OAuth callback, which the browser reaches through a
  * cross-site redirect and so carries no usable Origin). The callback is protected by its one-time `state`.
  */
-export function assertSameOrigin(
-  request: Request,
-  lanOrigin: string | undefined = process.env.LOCAL_AI_LAN_ORIGIN,
-  options: { navigation?: boolean } = {},
-): void {
+export function assertSameOrigin(request: Request, options: { navigation?: boolean } = {}): void {
   const requestUrl = new URL(request.url);
   const host = request.headers.get("host");
   let expectedOrigin = requestUrl.origin;
-  if (lanOrigin) {
-    const configured = new URL(lanOrigin);
-    if (!["http:", "https:"].includes(configured.protocol) || host !== configured.host) {
-      throw new ApiError("Host LAN không hợp lệ.", "INVALID_HOST", 403);
-    }
-    expectedOrigin = configured.origin;
-  } else if (host) {
+  if (host) {
     try {
       const publicUrl = new URL(`${requestUrl.protocol}//${host}`);
       const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -37,7 +27,7 @@ export function assertSameOrigin(
         throw new ApiError("Host không khớp với địa chỉ yêu cầu.", "INVALID_HOST", 403);
       }
       if (!loopback.has(publicUrl.hostname)) {
-  if (options.navigation) return;
+        if (options.navigation) return;
         throw new ApiError("API chỉ hỗ trợ host local trong phiên bản này.", "INVALID_HOST", 403);
       }
       expectedOrigin = publicUrl.origin;
@@ -64,13 +54,13 @@ export function assertSameOrigin(
   }
 }
 
-export async function readJsonBody(request: Request): Promise<unknown> {
+export async function readJsonBody(request: Request, maxBytes = MAX_REQUEST_BYTES): Promise<unknown> {
   const contentType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
   if (contentType !== "application/json") {
     throw new ApiError("Content-Type phải là application/json.", "UNSUPPORTED_MEDIA_TYPE", 415);
   }
   const contentLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BYTES) {
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     throw new ApiError("Nội dung yêu cầu vượt quá giới hạn.", "BODY_TOO_LARGE", 413);
   }
   if (!request.body) throw new ApiError("Thiếu nội dung yêu cầu.", "INVALID_REQUEST", 400);
@@ -83,7 +73,7 @@ export async function readJsonBody(request: Request): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_REQUEST_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
         throw new ApiError("Nội dung yêu cầu vượt quá giới hạn.", "BODY_TOO_LARGE", 413);
       }

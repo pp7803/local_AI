@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildMcpServer, findServerWithTool, getMonitorServer, listMcpServers, removeMcpServer, saveMcpServer, setMcpServersForTests, toPublicMcpServer } from "../src/lib/server/mcp-servers";
+import { buildMcpServer, findServerWithTool, listMcpServers, removeMcpServer, saveMcpServer, setMcpServersForTests, toPublicMcpServer } from "../src/lib/server/mcp-servers";
 import { mcpContextBlock, mcpInstructionBlock } from "../src/lib/server/prompt";
 import { fixtureServer } from "./mcp-fixture";
 
@@ -14,12 +14,11 @@ afterEach(() => {
 describe("saved MCP servers", () => {
   beforeEach(() => setMcpServersForTests([]));
 
-  it("selects the monitor and tool servers only from enabled entries", () => {
+  it("finds a tool only on an enabled server that offers it", () => {
     setMcpServersForTests([
-      fixtureServer({ id: "00000000-0000-4000-8000-000000000001", baseUrl: "http://127.0.0.1:3011", enabled: false }),
+      fixtureServer({ id: "00000000-0000-4000-8000-000000000001", baseUrl: "http://127.0.0.1:3011/mcp", enabled: false, toolNames: ["sap_xuat_bao_cao"] }),
       fixtureServer({ id: "00000000-0000-4000-8000-000000000002", baseUrl: "http://127.0.0.1:3020/mcp", toolNames: ["sap_xuat_bao_cao"] }),
     ]);
-    expect(getMonitorServer()).toBeNull();
     expect(findServerWithTool("sap_xuat_bao_cao")?.id).toBe("00000000-0000-4000-8000-000000000002");
     expect(findServerWithTool("another_tool")).toBeNull();
   });
@@ -85,7 +84,7 @@ describe("prompt guidance from MCP servers", () => {
   });
 });
 
-describe("migration from the single saved connection", () => {
+describe("saved MCP servers on disk", () => {
   let root: string;
   let previous: string;
 
@@ -102,22 +101,20 @@ describe("migration from the single saved connection", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("imports the old file once and keeps the key", async () => {
-    writeFileSync(path.join(root, ".local", "mcp-connection.json"), JSON.stringify({ baseUrl: "http://127.0.0.1:3011", apiKey: "legacy-key", updatedAt: "2026-11-01T00:00:00Z" }));
-    vi.resetModules();
-    const store = await import("../src/lib/server/mcp-servers");
-    const servers = store.listMcpServers();
-    expect(servers).toHaveLength(1);
-    expect(servers[0]).toMatchObject({ name: "System Monitor", baseUrl: "http://127.0.0.1:3011", authMode: "key", apiKey: "legacy-key", protocol: "legacy" });
-    expect(existsSync(path.join(root, ".local", "mcp-connection.json"))).toBe(false);
-    expect(existsSync(path.join(root, ".local", "mcp-connection.json.migrated"))).toBe(true);
-    expect(JSON.parse(readFileSync(path.join(root, ".local", "mcp-servers.json"), "utf8")).servers).toHaveLength(1);
-  });
-
   it("starts empty when nothing was saved, creating no file", async () => {
     vi.resetModules();
     const store = await import("../src/lib/server/mcp-servers");
     expect(store.listMcpServers()).toEqual([]);
     expect(existsSync(path.join(root, ".local", "mcp-servers.json"))).toBe(false);
+  });
+
+  it("saves to .local/mcp-servers.json and reads it back", async () => {
+    vi.resetModules();
+    const store = await import("../src/lib/server/mcp-servers");
+    store.saveMcpServer(store.buildMcpServer({ name: "SAP", baseUrl: "http://127.0.0.1:3020/mcp", authMode: "none" }));
+    const saved = JSON.parse(readFileSync(path.join(root, ".local", "mcp-servers.json"), "utf8"));
+    expect(saved.servers).toHaveLength(1);
+    expect(saved.servers[0]).toMatchObject({ name: "SAP", baseUrl: "http://127.0.0.1:3020/mcp" });
+    expect(store.listMcpServers()).toHaveLength(1);
   });
 });

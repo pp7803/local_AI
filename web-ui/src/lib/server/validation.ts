@@ -10,9 +10,13 @@ export interface ChatRequest {
   messages: ChatMessage[];
   temperature: number;
   topP: number;
-  requestedMaxTokens: number;
+  /** `null` = let the provider decide how long the answer may be. */
+  maxTokens: number | null;
   stream: boolean;
   useDocs: boolean;
+  /** Provider and model picked in the chat box; unknown values fall back to the first provider. */
+  providerId: string | null;
+  model: string | null;
 }
 
 function boundedNumber(value: unknown, fallback: number, min: number, max: number): number {
@@ -23,15 +27,20 @@ function boundedNumber(value: unknown, fallback: number, min: number, max: numbe
   return Math.min(max, Math.max(min, value));
 }
 
+function optionalString(value: unknown, name: string, max: number): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string" || value.length > max) throw new ApiError(`${name} không hợp lệ.`, "INVALID_ARGUMENT", 400);
+  return value;
+}
+
 export function validateChatRequest(value: unknown): ChatRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new ApiError("Nội dung yêu cầu không hợp lệ.", "INVALID_REQUEST", 400);
   }
   const body = value as Record<string, unknown>;
-  if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 40) {
-    throw new ApiError("messages phải có từ 1 đến 40 lượt.", "INVALID_MESSAGES", 400);
+  if (!Array.isArray(body.messages) || body.messages.length === 0) {
+    throw new ApiError("Thiếu danh sách tin nhắn.", "INVALID_MESSAGES", 400);
   }
-  let systemChars = 0;
   const messages = body.messages.map((item): ChatMessage => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new ApiError("Một message không hợp lệ.", "INVALID_MESSAGES", 400);
@@ -42,14 +51,8 @@ export function validateChatRequest(value: unknown): ChatRequest {
     if ((role !== "system" && role !== "user" && role !== "assistant") || typeof content !== "string") {
       throw new ApiError("Role hoặc nội dung message không hợp lệ.", "INVALID_MESSAGES", 400);
     }
-    const maxLength = role === "system" ? 2000 : 8000;
-    if (content.length > maxLength) {
-      throw new ApiError("Một message vượt quá giới hạn ký tự.", "MESSAGE_TOO_LARGE", 413);
-    }
-    if (role === "system") systemChars += content.length;
     return { role: role as ChatMessage["role"], content };
   });
-  if (systemChars > 3000) throw new ApiError("Tùy chỉnh phong cách quá dài.", "STYLE_TOO_LARGE", 413);
   if (!messages.some((message) => message.role === "user")) {
     throw new ApiError("Thiếu câu hỏi của người dùng.", "INVALID_MESSAGES", 400);
   }
@@ -63,8 +66,10 @@ export function validateChatRequest(value: unknown): ChatRequest {
     messages,
     temperature: boundedNumber(body.temperature, 0.4, 0, 2),
     topP: boundedNumber(body.top_p, 0.9, 0, 1),
-    requestedMaxTokens: boundedNumber(body.max_tokens, 768, 1, 8192),
+    maxTokens: body.max_tokens === undefined || body.max_tokens === null ? null : Math.floor(boundedNumber(body.max_tokens, 1, 1, 1_000_000)),
     stream: body.stream !== false,
     useDocs: body.useDocs === true,
+    providerId: optionalString(body.providerId, "providerId", 64),
+    model: optionalString(body.model, "model", 160),
   };
 }

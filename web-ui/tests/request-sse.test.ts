@@ -28,16 +28,6 @@ describe("request boundaries", () => {
     }))).not.toThrow();
   });
 
-  it("accepts only the configured HTTPS LAN host and origin behind the proxy", () => {
-    const origin = "https://192.168.1.23:8443";
-    const check = (host: string, source: string) => assertSameOrigin(new Request("http://127.0.0.1:3003/api/chat", {
-      headers: { host, origin: source },
-    }), origin);
-    expect(() => check("192.168.1.23:8443", origin)).not.toThrow();
-    errorCode(() => check("localhost:3003", origin), "INVALID_HOST");
-    errorCode(() => check("192.168.1.23:8443", "http://192.168.1.23:8443"), "CROSS_ORIGIN");
-  });
-
   it.each([
     ["foreign origin", { origin: "https://attacker.test" }, "CROSS_ORIGIN"],
     ["opaque origin", { origin: "null" }, "CROSS_ORIGIN"],

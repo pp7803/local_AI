@@ -8,14 +8,12 @@ import { ApiError } from "./errors";
 import {
   MAX_CONTEXT_LENGTH,
   MAX_INSTRUCTION_LENGTH,
-  detectProtocol,
   normalizeAuthMode,
   normalizeMcpBaseUrl,
   normalizeMcpKey,
   normalizeMcpName,
   normalizeMcpText,
   type McpAuthMode,
-  type McpProtocol,
 } from "./mcp-validation";
 
 /**
@@ -37,7 +35,6 @@ export interface McpServer {
   id: string;
   name: string;
   baseUrl: string;
-  protocol: McpProtocol;
   authMode: McpAuthMode;
   apiKey: string | null;
   enabled: boolean;
@@ -60,7 +57,6 @@ export interface PublicMcpServer {
   id: string;
   name: string;
   baseUrl: string;
-  protocol: McpProtocol;
   authMode: McpAuthMode;
   hasKey: boolean;
   enabled: boolean;
@@ -92,14 +88,13 @@ let cached: McpServer[] | undefined;
 let cachedStamp: number | null = null;
 let pinnedForTests = false;
 
-function storeDir(): string {
+export function storeDir(): string {
   const cwd = path.resolve(/* turbopackIgnore: true */ process.cwd());
   const root = path.basename(cwd).toLowerCase() === "web-ui" ? path.dirname(cwd) : cwd;
   return path.join(root, ".local");
 }
 
 const storePath = () => path.join(storeDir(), "mcp-servers.json");
-const legacyPath = () => path.join(storeDir(), "mcp-connection.json");
 
 function toStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").slice(0, 100).map((item) => item.slice(0, 80)) : [];
@@ -116,7 +111,6 @@ function toRecord(raw: unknown): McpServer | null {
       id: typeof item.id === "string" && /^[0-9a-f-]{36}$/i.test(item.id) ? item.id : randomUUID(),
       name: normalizeMcpName(item.name),
       baseUrl,
-      protocol: detectProtocol(baseUrl),
       authMode,
       apiKey: authMode === "key" ? normalizeMcpKey(item.apiKey) : null,
       enabled: item.enabled !== false,
@@ -149,29 +143,9 @@ function persist(servers: McpServer[]): void {
   renameSync(temporary, file);
 }
 
-/** One-time import of the single connection the user had typed in before multi-server support. */
-function migrateLegacy(): McpServer[] {
-  try {
-    const raw = JSON.parse(readFileSync(legacyPath(), "utf8")) as Record<string, unknown>;
-    const record = toRecord({
-      name: "System Monitor",
-      baseUrl: raw.baseUrl,
-      authMode: typeof raw.apiKey === "string" && raw.apiKey ? "key" : "none",
-      apiKey: raw.apiKey,
-      updatedAt: raw.updatedAt,
-    });
-    if (!record) return [];
-    persist([record]);
-    renameSync(legacyPath(), `${legacyPath()}.migrated`);
-    return [record];
-  } catch {
-    return [];
-  }
-}
-
 function load(): McpServer[] {
   try {
-    if (!existsSync(storePath())) return existsSync(legacyPath()) ? migrateLegacy() : [];
+    if (!existsSync(storePath())) return [];
     const parsed = JSON.parse(readFileSync(storePath(), "utf8")) as { servers?: unknown };
     if (!Array.isArray(parsed.servers)) return [];
     return parsed.servers.map(toRecord).filter((item): item is McpServer => item !== null).slice(0, MAX_SERVERS);
@@ -219,7 +193,6 @@ export function toPublicMcpServer(server: McpServer): PublicMcpServer {
     id: server.id,
     name: server.name,
     baseUrl: server.baseUrl,
-    protocol: server.protocol,
     authMode: server.authMode,
     hasKey: Boolean(server.apiKey),
     enabled: server.enabled,
@@ -241,10 +214,6 @@ export function toPublicMcpServers(servers: McpServer[] = all()): PublicMcpServe
 export function buildMcpServer(input: McpServerInput, previous?: McpServer): McpServer {
   const baseUrl = normalizeMcpBaseUrl(input.baseUrl);
   const authMode = normalizeAuthMode(input.authMode);
-  const protocol = detectProtocol(baseUrl);
-  if (authMode === "oauth" && protocol !== "streamable") {
-    throw new ApiError("OAuth chỉ dùng được với địa chỉ MCP chuẩn kết thúc bằng /mcp.", "INVALID_MCP_AUTH", 400);
-  }
   const typedKey = normalizeMcpKey(input.apiKey);
   const apiKey = authMode !== "key" ? null : typedKey ?? (previous?.baseUrl === baseUrl ? previous.apiKey : null);
   if (authMode === "key" && !apiKey) throw new ApiError("Hãy nhập key MCP hoặc chọn cách xác thực khác.", "INVALID_MCP_KEY", 400);
@@ -254,7 +223,6 @@ export function buildMcpServer(input: McpServerInput, previous?: McpServer): Mcp
     id: previous?.id ?? randomUUID(),
     name: normalizeMcpName(input.name),
     baseUrl,
-    protocol,
     authMode,
     apiKey,
     enabled: input.enabled === undefined ? previous?.enabled ?? true : input.enabled === true,
@@ -299,22 +267,9 @@ export function findMcpServerByOAuthState(state: string, now = Date.now()): McpS
   return all().find((server) => server.oauth.pending && server.oauth.pending.state === state && server.oauth.pending.expiresAt > now) ?? null;
 }
 
-/** Enabled server speaking the legacy system-monitor HTTP API, used for the built-in read-only tools. */
-export function getMonitorServer(): McpServer | null {
-  return all().find((server) => server.enabled && server.protocol === "legacy") ?? null;
-}
-
-export function requireMonitorServer(): McpServer {
-  const server = getMonitorServer();
-  if (!server) {
-    throw new ApiError("Chưa kết nối MCP. Mở trang Kết nối MCP, thêm máy chủ bằng địa chỉ (URL) rồi thử lại.", "MCP_NOT_CONFIGURED", 503);
-  }
-  return server;
-}
-
-/** Enabled standard-MCP server that exposes `toolName` (known from its last successful connection). */
+/** Enabled server that exposes `toolName` (known from its last successful connection). */
 export function findServerWithTool(toolName: string): McpServer | null {
-  return all().find((server) => server.enabled && server.protocol === "streamable" && server.toolNames.includes(toolName)) ?? null;
+  return all().find((server) => server.enabled && server.toolNames.includes(toolName)) ?? null;
 }
 
 /** Test hook: pins the servers in memory and stops reading or writing the disk. Pass `null` to release. */

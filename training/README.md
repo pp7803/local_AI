@@ -1,5 +1,7 @@
 # Huấn luyện AI local cho câu hỏi hằng ngày
 
+> **Lưu ý:** TestAI nay chỉ là giao diện + kết nối MCP, không còn đi kèm `llama-server` hay thư mục `models/`. Các đường dẫn `llama-bin\` và `models\` dưới đây là của cách chạy cũ: tự tải `llama.cpp` và mô hình GGUF vào đó nếu bạn vẫn muốn thử LoRA, rồi thêm `llama-server` ở trang **Mô hình** (endpoint `http://127.0.0.1:3102/v1`).
+
 Có hai lớp, dùng chung một nguồn dữ liệu
 `web-ui/src/lib/server/daily/daily-qa.json` (60 cặp hỏi đáp, 6 chủ đề):
 

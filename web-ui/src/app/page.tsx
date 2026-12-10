@@ -14,16 +14,17 @@ import {
   CalendarDays,
   Calculator,
   Check,
+  ChevronDown,
   CookingPot,
   Copy,
   HeartPulse,
   Info,
   Keyboard,
-  LayoutDashboard,
   Menu,
   MessageSquare,
   PenLine,
   PlugZap,
+  Plus,
   RotateCcw,
   Search,
   Settings,
@@ -89,8 +90,8 @@ function SapExportCard({ message, onConfirm, onCancel, busy }: { message: Messag
                 <CopyButton text={link} />
               </div>
             </div>
-          ) : <p className="text-xs text-fg-subtle">Chưa có link tải cho máy khác: chạy lan.bat để bật LAN. File vẫn nằm trong thư mục trên.</p>}
-          {link && expires && <p className="text-xs text-fg-subtle">Link hết hạn lúc {expires}; máy khác trong LAN mở được khi lan.bat đang chạy.</p>}
+          ) : <p className="text-xs text-fg-subtle">Máy chủ MCP SAP không trả link tải. File nằm trên máy chủ đó.</p>}
+          {link && expires && <p className="text-xs text-fg-subtle">Link hết hạn lúc {expires}.</p>}
         </div>
       )}
     </div>
@@ -106,10 +107,13 @@ interface Conversation {
 
 interface ServerStatus {
   online: boolean;
+  configured?: boolean;
   model: string | null;
-  contextTokens?: number;
+  provider?: { id: string; name: string } | null;
   message?: string;
 }
+
+interface ProviderOption { id: string; name: string; models: string[]; local: boolean }
 
 const PRESETS: Array<{ id: Preset; label: string; hint: string; temperature: number }> = [
   { id: "accurate", label: "Chính xác", hint: "Ít sáng tạo, hợp với tính toán và kiến thức", temperature: 0.2 },
@@ -117,7 +121,7 @@ const PRESETS: Array<{ id: Preset; label: string; hint: string; temperature: num
   { id: "creative", label: "Sáng tạo", hint: "Viết lời chúc, tin nhắn; dễ sai dữ kiện hơn", temperature: 0.85 },
 ];
 
-// Prompts the local 1.5B model handles well (see eval/daily-cases.json results).
+// Short prompts that small models handle well.
 const SUGGESTIONS: Array<{ Icon: typeof Bot; label: string; prompt: string }> = [
   { Icon: Calculator, label: "Tính nhanh", prompt: "Áo giá 480.000 đồng giảm 25% thì còn bao nhiêu?" },
   { Icon: PenLine, label: "Viết tin nhắn", prompt: "Viết tin nhắn xin nghỉ phép một ngày gửi quản lý" },
@@ -206,20 +210,12 @@ function AssistantMessage({ message, onRetry, canRetry, onSapConfirm, onSapCance
           </div>
         ) : message.runState === "streaming" ? <TypingIndicator /> : null}
 
-        {message.finishReason === "length" && <p className="mt-2 text-sm text-warning">Câu trả lời bị cắt vì đạt giới hạn độ dài. Hãy hỏi “viết tiếp” hoặc tăng độ dài trong Cài đặt.</p>}
-        {typeof message.meta?.contextDropped === "number" && message.meta.contextDropped > 0 && (
-          <p className="mt-2 text-sm text-warning">Đã bỏ bớt {message.meta.contextDropped} tin nhắn cũ để vừa bộ nhớ của mô hình; với chủ đề mới hãy mở đoạn chat mới.</p>
-        )}
+        {message.finishReason === "length" && <p className="mt-2 text-sm text-warning">Câu trả lời bị cắt vì đạt giới hạn độ dài của model. Hãy hỏi “viết tiếp”.</p>}
         {message.errorMessage && (
           <p role="alert" className="mt-2 flex items-start gap-1.5 text-sm text-danger"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{message.errorMessage}</p>
         )}
         {message.meta?.sapExport && message.runState !== "streaming" && (
           <SapExportCard message={message} onConfirm={onSapConfirm} onCancel={onSapCancel} busy={sapBusy} />
-        )}
-        {message.meta?.tool?.status === "not_configured" && (
-          <Link href="/mcp" className="mt-3 inline-flex min-h-9 items-center gap-2 rounded-lg border border-line px-3 text-sm font-medium text-primary hover:bg-primary-soft">
-            <PlugZap className="h-4 w-4" aria-hidden="true" /> Kết nối MCP
-          </Link>
         )}
 
         {message.runState && message.runState !== "streaming" && (
@@ -233,17 +229,14 @@ function AssistantMessage({ message, onRetry, canRetry, onSapConfirm, onSapCance
             )}
             {stateLabel && <span className={message.runState === "error" ? "text-danger" : "text-warning"}>{stateLabel}</span>}
             {message.meta?.daily?.clock && <span>· theo đồng hồ máy</span>}
-            {message.meta?.tool && message.meta.tool.status !== "not_configured" && <span>· dữ liệu từ MCP</span>}
             {message.stats?.durationSeconds !== undefined && <span className="tabular-nums">· {message.stats.durationSeconds} giây</span>}
-            {(message.stats?.tokensPerSecond !== undefined || message.meta?.inputTokens !== undefined || message.meta?.tool) && (
+            {(message.stats?.tokensPerSecond !== undefined || message.stats?.completionTokens !== undefined) && (
               <details className="ml-1">
                 <summary className="cursor-pointer rounded px-1 hover:text-fg">Chi tiết</summary>
                 <div className="mt-1.5 space-y-1 rounded-lg border border-line bg-surface p-2.5 tabular-nums">
                   {message.stats?.ttftMs !== undefined && <div>Thời gian ra chữ đầu: {message.stats.ttftMs} ms</div>}
                   {message.stats?.completionTokens !== undefined && <div>Token đầu ra: {message.stats.completionTokens}</div>}
                   {message.stats?.tokensPerSecond !== undefined && <div>Tốc độ: {message.stats.tokensPerSecond} token/giây</div>}
-                  {message.meta?.inputTokens !== undefined && <div>Token đầu vào{message.meta.tokenEstimate ? " (ước tính)" : ""}: {message.meta.inputTokens}</div>}
-                  {message.meta?.tool && <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px]">{JSON.stringify(message.meta.tool.data ?? message.meta.tool.error ?? null, null, 2)}</pre>}
                 </div>
               </details>
             )}
@@ -273,14 +266,16 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = useState("");
 
   const [preset, setPreset] = useState<Preset>("calm");
-  const [maxTokens, setMaxTokens] = useState(768);
+  const [providers, setProviders] = useState<ProviderOption[] | null>(null);
+  const [choice, setChoice] = useState<{ providerId: string; model: string } | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [useDocs, setUseDocs] = useState(false);
   const [saveHistory, setSaveHistory] = useState(true);
   const [loaded, setLoaded] = useState(false);
 
   const [serverStatus, setServerStatus] = useState<ServerStatus>({ online: false, model: null });
   const [statusChecked, setStatusChecked] = useState(false);
-  const [mcpState, setMcpState] = useState<"unknown" | "connected" | "other" | "not_configured" | "unavailable">("unknown");
+  const [mcpCount, setMcpCount] = useState<number | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -296,7 +291,8 @@ export default function Home() {
         const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "null") as Record<string, unknown> | null;
         if (settings?.version === 2) {
           if (settings.preset === "accurate" || settings.preset === "calm" || settings.preset === "creative") setPreset(settings.preset);
-          if (typeof settings.maxTokens === "number") setMaxTokens(Math.max(128, Math.min(768, Math.round(settings.maxTokens))));
+          const saved = settings.choice as { providerId?: unknown; model?: unknown } | undefined;
+          if (saved && typeof saved.providerId === "string" && typeof saved.model === "string") setChoice({ providerId: saved.providerId, model: saved.model });
           if (typeof settings.useDocs === "boolean") setUseDocs(settings.useDocs);
           if (typeof settings.saveHistory === "boolean") setSaveHistory(settings.saveHistory);
           if (settings.saveHistory !== false) {
@@ -314,7 +310,7 @@ export default function Home() {
   useEffect(() => {
     if (!loaded) return;
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ version: 2, preset, maxTokens, useDocs, saveHistory }));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ version: 2, preset, choice, useDocs, saveHistory }));
       if (saveHistory) {
         const finished = conversations
           .map((conversation) => ({ ...conversation, messages: conversation.messages.filter((message) => message.runState !== "streaming") }))
@@ -327,17 +323,44 @@ export default function Home() {
     } catch {
       // Storage full or unavailable.
     }
-  }, [loaded, preset, maxTokens, useDocs, saveHistory, conversations]);
+  }, [loaded, preset, choice, useDocs, saveHistory, conversations]);
+
+  // Providers added on the Models page. The saved choice only counts while that provider still offers the model.
+  useEffect(() => {
+    let active = true;
+    fetch("/api/providers", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((body: { providers?: ProviderOption[] }) => { if (active) setProviders(Array.isArray(body.providers) ? body.providers : []); })
+      .catch(() => { if (active) setProviders([]); });
+    return () => { active = false; };
+  }, []);
+
+  const selected = useMemo(() => {
+    const list = providers ?? [];
+    const provider = list.find((item) => item.id === choice?.providerId) ?? list[0];
+    if (!provider) return null;
+    const model = choice && choice.providerId === provider.id && provider.models.includes(choice.model) ? choice.model : provider.models[0];
+    return { provider, model };
+  }, [providers, choice]);
+  const selectedProviderId = selected?.provider.id ?? null;
+  const selectedModel = selected?.model ?? null;
 
   useEffect(() => {
     const check = async () => {
+      if (!selectedProviderId || !selectedModel) {
+        setServerStatus({ online: false, configured: providers === null ? undefined : false, model: null });
+        if (providers !== null) setStatusChecked(true);
+        return;
+      }
       try {
-        const response = await fetch("/api/status", { cache: "no-store" });
+        const query = new URLSearchParams({ provider: selectedProviderId, model: selectedModel });
+        const response = await fetch(`/api/status?${query.toString()}`, { cache: "no-store" });
         const data = await response.json();
         setServerStatus({
           online: data.online === true,
+          configured: data.configured !== false,
           model: typeof data.model === "string" ? data.model : null,
-          contextTokens: typeof data.contextTokens === "number" ? data.contextTokens : undefined,
+          provider: data.provider && typeof data.provider.name === "string" ? { id: String(data.provider.id ?? ""), name: data.provider.name } : null,
           message: typeof data.message === "string" ? data.message : undefined,
         });
       } catch {
@@ -347,20 +370,19 @@ export default function Home() {
       }
     };
     void check();
-    const interval = setInterval(() => void check(), 10000);
+    const interval = setInterval(() => void check(), 15000);
     return () => clearInterval(interval);
-  }, []);
+  }, [providers, selectedProviderId, selectedModel]);
 
   useEffect(() => {
     void (async () => {
       try {
-        const response = await fetch("/api/mcp", { cache: "no-store" });
+        const response = await fetch("/api/mcp/servers", { cache: "no-store" });
         const body = await response.json();
-        const others = Array.isArray(body.servers) ? body.servers as Array<{ enabled?: boolean; toolNames?: unknown[] }> : [];
-        const hasOther = others.some((item) => item.enabled && Array.isArray(item.toolNames) && item.toolNames.length > 0);
-        setMcpState(body.status === "connected" ? "connected" : body.status === "unavailable" ? "unavailable" : hasOther ? "other" : "not_configured");
+        const servers = Array.isArray(body.servers) ? body.servers as Array<{ enabled?: boolean; toolNames?: unknown[] }> : [];
+        setMcpCount(servers.filter((item) => item.enabled && Array.isArray(item.toolNames) && item.toolNames.length > 0).length);
       } catch {
-        setMcpState("unavailable");
+        setMcpCount(0);
       }
     })();
   }, []);
@@ -494,9 +516,9 @@ export default function Home() {
           messages: apiMessages,
           temperature: PRESETS.find((item) => item.id === preset)?.temperature ?? 0.5,
           top_p: 0.9,
-          max_tokens: maxTokens,
           stream: true,
           useDocs,
+          ...(selectedProviderId && selectedModel ? { providerId: selectedProviderId, model: selectedModel } : {}),
         }),
         signal: controller.signal,
       });
@@ -539,7 +561,7 @@ export default function Home() {
       const completionTokens = typeof usage?.completion_tokens === "number" ? usage.completion_tokens : undefined;
       updateAssistant(conversationId, assistantId, {
         content,
-        runState: streamError ? "error" : done ? "done" : "partial",
+        runState: streamError ? "error" : done || finishReason ? "done" : "partial",
         finishReason,
         errorMessage: streamError,
         meta,
@@ -587,12 +609,12 @@ export default function Home() {
     })
     : conversations;
 
-  const modelLabel = serverStatus.model?.replace(/\.gguf$/i, "") ?? "Chưa rõ mô hình";
+  const modelLabel = selectedModel ?? "Chưa chọn model";
   const presetInfo = PRESETS.find((item) => item.id === preset)!;
 
   const composer = (
     <div className="mx-auto w-full max-w-3xl">
-      <div className="rounded-2xl border border-line bg-elevated shadow-sm transition-colors focus-within:border-line-strong">
+      <div className="rounded-2xl border border-line bg-elevated shadow-sm transition-colors focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15">
         <label htmlFor="chat-input" className="sr-only">Câu hỏi</label>
         <textarea
           id="chat-input"
@@ -600,10 +622,10 @@ export default function Home() {
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={serverStatus.online || !statusChecked ? "Hỏi bất cứ điều gì bằng tiếng Việt…" : "Mô hình chưa chạy — vẫn có thể gõ trước"}
+          placeholder={serverStatus.online || !statusChecked ? "Hỏi bất cứ điều gì bằng tiếng Việt…" : "Chưa có mô hình sẵn sàng — vẫn có thể gõ trước"}
           rows={1}
           maxLength={8000}
-          className="block w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-fg placeholder:text-fg-subtle focus:outline-none"
+          className="block w-full resize-none rounded-t-2xl bg-transparent px-4 pt-3.5 pb-2 text-[15px] leading-relaxed text-fg outline-none placeholder:text-fg-subtle focus:outline-none focus-visible:outline-none"
         />
         <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
           <div className="flex min-w-0 items-center gap-1">
@@ -619,6 +641,50 @@ export default function Home() {
               {presetInfo.label}
             </button>
           </div>
+          <div className="relative ml-auto min-w-0">
+            {providers !== null && providers.length === 0 ? (
+              <Link href="/models" className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-primary hover:bg-primary-soft">
+                <Bot className="h-3.5 w-3.5" aria-hidden="true" /> Thêm model
+              </Link>
+            ) : (
+              <button type="button" onClick={() => setPickerOpen((open) => !open)} disabled={!selected || isLoading} aria-haspopup="listbox" aria-expanded={pickerOpen}
+                title="Chọn model cho câu hỏi tiếp theo"
+                className="inline-flex min-h-8 max-w-[14rem] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:cursor-not-allowed disabled:opacity-60 sm:max-w-xs">
+                <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate font-mono">{selectedModel ?? "Đang tải…"}</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </button>
+            )}
+            {pickerOpen && selected && providers && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setPickerOpen(false)} aria-hidden="true" />
+                <div role="listbox" aria-label="Chọn model" className="absolute bottom-full right-0 z-50 mb-2 max-h-80 w-72 overflow-y-auto rounded-xl border border-line bg-elevated p-1.5 shadow-xl">
+                  {providers.map((provider) => (
+                    <div key={provider.id} className="py-1">
+                      <div className="flex items-center justify-between px-2 pb-1 text-[11px] font-medium text-fg-subtle">
+                        <span className="truncate">{provider.name}</span>
+                        {!provider.local && <span className="shrink-0 text-warning">Internet</span>}
+                      </div>
+                      {provider.models.map((model) => {
+                        const active = selected.provider.id === provider.id && selected.model === model;
+                        return (
+                          <button key={model} type="button" role="option" aria-selected={active}
+                            onClick={() => { setChoice({ providerId: provider.id, model }); setPickerOpen(false); }}
+                            className={`flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 text-left text-xs transition-colors ${active ? "bg-primary-soft text-primary-soft-fg" : "hover:bg-surface-2"}`}>
+                            <span className="truncate font-mono">{model}</span>
+                            {active && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                  <Link href="/models" className="mt-1 flex min-h-9 items-center gap-2 rounded-lg border-t border-line px-2 pt-1 text-xs font-medium text-primary hover:bg-primary-soft">
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Thêm nhà cung cấp / model
+                  </Link>
+                </div>
+              </>
+            )}
+          </div>
           {isLoading ? (
             <button type="button" onClick={() => abortRef.current?.abort()} aria-label="Dừng trả lời"
               className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-fg text-bg transition-opacity hover:opacity-85">
@@ -633,7 +699,7 @@ export default function Home() {
         </div>
       </div>
       <p className="mt-2 text-center text-xs text-fg-subtle">
-        AI chạy offline trên máy bạn và có thể trả lời sai. Kiểm tra lại thông tin quan trọng về sức khỏe, tiền bạc.
+        AI có thể trả lời sai. Kiểm tra lại thông tin quan trọng về sức khỏe, tiền bạc.
       </p>
     </div>
   );
@@ -663,18 +729,20 @@ export default function Home() {
           <button type="button" onClick={() => { setModal("search"); setSidebarOpen(false); }} className="flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-surface-2">
             <Search className="h-4 w-4 text-fg-muted" aria-hidden="true" /> Tìm đoạn chat
           </button>
+          <Link href="/models" className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-surface-2">
+            <Bot className="h-4 w-4 text-fg-muted" aria-hidden="true" />
+            <span className="flex-1">Mô hình</span>
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${serverStatus.online ? "bg-success-soft text-success" : statusChecked ? "bg-danger-soft text-danger" : "bg-surface-2 text-fg-muted"}`}>
+              {serverStatus.online ? "Đang chạy" : statusChecked ? (serverStatus.configured === false ? "Chưa thêm" : "Lỗi") : "…"}
+            </span>
+          </Link>
           <Link href="/mcp" className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-surface-2">
             <PlugZap className="h-4 w-4 text-fg-muted" aria-hidden="true" />
             <span className="flex-1">Kết nối MCP</span>
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${mcpState === "connected" || mcpState === "other" ? "bg-success-soft text-success" : mcpState === "unavailable" ? "bg-danger-soft text-danger" : "bg-surface-2 text-fg-muted"}`}>
-              {mcpState === "connected" || mcpState === "other" ? "Đã nối" : mcpState === "unavailable" ? "Lỗi" : mcpState === "not_configured" ? "Chưa nối" : "…"}
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${mcpCount ? "bg-success-soft text-success" : "bg-surface-2 text-fg-muted"}`}>
+              {mcpCount === null ? "…" : mcpCount > 0 ? `${mcpCount} đã nối` : "Chưa nối"}
             </span>
           </Link>
-          {mcpState === "connected" && (
-            <Link href="/dashboard" className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-surface-2">
-              <LayoutDashboard className="h-4 w-4 text-fg-muted" aria-hidden="true" /> Bảng theo dõi máy
-            </Link>
-          )}
         </nav>
 
         <div className="mt-4 flex-1 overflow-y-auto px-2">
@@ -728,7 +796,11 @@ export default function Home() {
         {statusChecked && !serverStatus.online && (
           <div role="status" className="flex items-start gap-2 border-b border-line bg-warning-soft px-4 py-2.5 text-sm text-warning">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Chưa kết nối được mô hình AI. Mở <code className="font-mono">run.bat</code> (hoặc <code className="font-mono">run.bat ai</code>) rồi đợi vài giây; trang sẽ tự cập nhật.</span>
+            <span>
+              {serverStatus.configured === false
+                ? <>Chưa thêm nhà cung cấp AI. Vào <Link href="/models" className="font-medium underline">Mô hình</Link> để nhập OpenAI-compatible endpoint (có hướng dẫn cài Ollama + Qwen 0.5B).</>
+                : <>{serverStatus.message ?? "Chưa kết nối được model đã chọn."} Kiểm tra tại <Link href="/models" className="font-medium underline">Mô hình</Link>; trang sẽ tự cập nhật.</>}
+            </span>
           </div>
         )}
 
@@ -740,7 +812,7 @@ export default function Home() {
                   <Sparkles className="h-6 w-6" />
                 </div>
                 <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Hôm nay bạn cần giúp gì?</h2>
-                <p className="mt-2 text-sm text-fg-muted">Hỏi đáp hằng ngày, tính toán, viết tin nhắn — chạy hoàn toàn trên máy của bạn.</p>
+                <p className="mt-2 text-sm text-fg-muted">Hỏi đáp hằng ngày, tính toán, viết tin nhắn — dùng Ollama hoặc bất kỳ OpenAI-compatible endpoint nào bạn thêm.</p>
               </div>
               {composer}
               <div className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -764,7 +836,7 @@ export default function Home() {
                   <li>Đưa đủ số liệu khi cần tính; mô hình không biết giá vàng, tỷ giá, thời tiết hôm nay.</li>
                   <li>Chủ đề mới nên mở <strong>Đoạn chat mới</strong> — bộ nhớ hội thoại của mô hình có hạn.</li>
                   <li>Chọn chế độ <strong>Chính xác</strong> cho tính toán, <strong>Sáng tạo</strong> khi viết lời chúc.</li>
-                  <li>Muốn hỏi số liệu thật của máy (RAM, CPU), hãy <Link href="/mcp" className="text-primary underline">kết nối MCP</Link>.</li>
+                  <li>Muốn dùng công cụ ngoài (SAP, ...), hãy <Link href="/mcp" className="text-primary underline">kết nối MCP</Link>.</li>
                 </ul>
               </details>
             </div>
@@ -805,8 +877,10 @@ export default function Home() {
                   <span className="flex items-center gap-2 font-medium"><Bot className="h-4 w-4 text-fg-muted" aria-hidden="true" />Mô hình</span>
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${serverStatus.online ? "bg-success-soft text-success" : "bg-danger-soft text-danger"}`}>{serverStatus.online ? "Đang chạy" : "Chưa chạy"}</span>
                 </div>
-                <p className="break-all font-mono text-xs text-fg-muted">{serverStatus.model ?? "Chưa rõ"}</p>
-                {serverStatus.contextTokens !== undefined && <p className="text-xs text-fg-subtle">Bộ nhớ hội thoại: {serverStatus.contextTokens.toLocaleString("vi-VN")} token. Đổi mô hình bằng <code className="font-mono">LLAMA_MODEL_PATH</code> rồi chạy lại run.bat.</p>}
+                <p className="break-all font-mono text-xs text-fg-muted">{serverStatus.provider ? `${serverStatus.provider.name} · ` : ""}{serverStatus.model ?? "Chưa rõ"}</p>
+                <Link href="/models" className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line px-3 text-sm font-medium text-primary hover:bg-primary-soft">
+                  <Bot className="h-4 w-4" aria-hidden="true" /> Quản lý nhà cung cấp và model
+                </Link>
               </section>
 
               <section className="space-y-2">
@@ -828,15 +902,6 @@ export default function Home() {
                     </button>
                   ))}
                 </div>
-              </section>
-
-              <section className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="max-tokens" className="font-medium">Độ dài tối đa</label>
-                  <span className="font-mono text-xs tabular-nums text-fg-muted">{maxTokens} token</span>
-                </div>
-                <input id="max-tokens" type="range" min={128} max={768} step={64} value={maxTokens} onChange={(event) => setMaxTokens(Number(event.target.value))} className="w-full accent-primary" />
-                <p className="text-xs text-fg-subtle">Ngắn hơn thì trả lời nhanh hơn và ít lan man. Khoảng 256–512 là hợp với mô hình nhỏ.</p>
               </section>
 
               <section className="space-y-2">

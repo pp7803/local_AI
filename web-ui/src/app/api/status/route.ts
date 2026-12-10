@@ -1,52 +1,43 @@
 import "server-only";
-import { getServerConfig, endpointUrl } from "@/lib/server/config";
 import { errorResponse } from "@/lib/server/errors";
-import { newRequestId, assertSameOrigin, createAbortScope, readLimitedText } from "@/lib/server/request";
+import { probeEndpoint } from "@/lib/server/model-probe";
+import { resolveModel } from "@/lib/server/model-store";
+import { newRequestId, assertSameOrigin, createAbortScope } from "@/lib/server/request";
 
-async function checkEndpoint(url: string, signal: AbortSignal): Promise<{ ok: boolean; data: unknown }> {
-  const scope = createAbortScope(signal, 2500);
-  try {
-    const response = await fetch(url, { signal: scope.signal, redirect: "manual", cache: "no-store" });
-    if (response.status >= 300 && response.status < 400) return { ok: false, data: null };
-    const text = await readLimitedText(response, 32 * 1024);
-    let data: unknown = null;
-    if (text) {
-      try { data = JSON.parse(text); } catch { data = null; }
-    }
-    return { ok: response.ok, data };
-  } catch {
-    return { ok: false, data: null };
-  } finally {
-    scope.dispose();
-  }
-}
-
+/**
+ * Whether the model chosen in the chat box can be reached. `provider` and `model` come from the query string; a missing or
+ * stale choice falls back to the first provider.
+ */
 export async function GET(request: Request): Promise<Response> {
   const requestId = newRequestId();
   let scope: ReturnType<typeof createAbortScope> | undefined;
   try {
-    assertSameOrigin(request, process.env.LOCAL_AI_LAN_ORIGIN);
-    const config = getServerConfig();
-    scope = createAbortScope(request.signal, 4000);
-    const [health, models] = await Promise.all([
-      checkEndpoint(endpointUrl(config.llamaBaseUrl, "/health"), scope.signal),
-      checkEndpoint(endpointUrl(config.llamaBaseUrl, "/v1/models"), scope.signal),
-    ]);
-    const modelData = models.data && typeof models.data === "object" ? models.data as { data?: unknown } : {};
-    const firstModel = Array.isArray(modelData.data) ? modelData.data[0] : null;
-    const reportedId = firstModel && typeof firstModel === "object" ? (firstModel as { id?: unknown }).id : null;
-    const model = typeof reportedId === "string" && reportedId.trim() ? reportedId.trim().split(/[\\/]/).pop() : null;
-    const online = health.ok && models.ok && model !== null;
+    assertSameOrigin(request);
+    const headers = { "Cache-Control": "no-store" };
+    const params = new URL(request.url).searchParams;
+    const resolved = resolveModel(params.get("provider"), params.get("model"));
+    if (!resolved) {
+      return Response.json({
+        requestId,
+        online: false,
+        configured: false,
+        model: null,
+        provider: null,
+        message: "Chưa thêm nhà cung cấp. Mở trang Mô hình để nhập OpenAI-compatible endpoint.",
+      }, { headers });
+    }
+    scope = createAbortScope(request.signal, 8000);
+    const probe = await probeEndpoint({ apiBase: resolved.apiBase, apiKey: resolved.apiKey, model: resolved.model }, scope.signal, 6000);
+    // Reachable, key accepted, and when the API lists models the chosen one is there. APIs with no list are trusted once reachable.
+    const online = probe.reachable && !probe.authFailed && probe.modelFound !== false;
     return Response.json({
       requestId,
       online,
-      health: health.ok ? "healthy" : "unavailable",
-      modelStatus: models.ok && model ? "loaded" : "unknown",
-      model,
-      contextTokens: config.contextTokens,
-      contextSource: process.env.LLAMA_CONTEXT_SIZE ? "LLAMA_CONTEXT_SIZE" : "server-default",
-      message: online ? undefined : "Chưa xác nhận được health và model đang nạp từ llama-server.",
-    }, { headers: { "Cache-Control": "no-store" } });
+      configured: true,
+      model: resolved.model,
+      provider: { id: resolved.providerId, name: resolved.providerName },
+      message: online ? undefined : probe.problem ?? "Chưa kết nối được mô hình đã chọn.",
+    }, { headers });
   } catch (error) {
     return errorResponse(error, requestId);
   } finally {

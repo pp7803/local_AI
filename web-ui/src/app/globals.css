@@ -103,10 +103,12 @@ body {
   transition: background-color 150ms ease, color 150ms ease;
 }
 
-:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-  border-radius: 6px;
+/* In the base layer so utilities such as focus-visible:outline-none can override it, and without forcing a border radius. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
 }
 
 ::selection {

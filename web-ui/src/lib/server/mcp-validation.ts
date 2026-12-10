@@ -9,7 +9,7 @@ export const MAX_CONTEXT_LENGTH = 2000;
 
 const PRIVATE_IPV4 = [/^127\./, /^10\./, /^192\.168\./, /^172\.(?:1[6-9]|2\d|3[01])\./, /^169\.254\./];
 
-function isLocalNetworkHost(hostname: string): boolean {
+export function isLocalNetworkHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
   return host === "localhost" || host === "::1" || host.endsWith(".local") ||
     PRIVATE_IPV4.some((pattern) => pattern.test(host)) || /^f[cd][0-9a-f]{2}:/.test(host) || host.startsWith("fe80:");
@@ -66,15 +66,9 @@ export function normalizeMcpText(value: unknown, label: string, max: number): st
   return text;
 }
 
-export type McpProtocol = "legacy" | "streamable";
 export type McpAuthMode = "none" | "key" | "oauth";
 
 export function normalizeAuthMode(value: unknown): McpAuthMode {
   if (value === "none" || value === "key" || value === "oauth") return value;
   throw new ApiError("Cách xác thực phải là none, key hoặc oauth.", "INVALID_MCP_AUTH", 400);
-}
-
-/** Addresses that end in /mcp speak standard MCP (Streamable HTTP); anything else is the legacy system-monitor HTTP API. */
-export function detectProtocol(baseUrl: string): McpProtocol {
-  return /\/mcp$/i.test(new URL(baseUrl).pathname) ? "streamable" : "legacy";
 }

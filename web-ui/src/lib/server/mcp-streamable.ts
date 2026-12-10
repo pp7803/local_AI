@@ -34,7 +34,7 @@ export interface SessionOptions {
 }
 
 function defaultCallback(server: McpServer): string {
-  return server.oauth.redirectUrl ?? `http://127.0.0.1:3111${OAUTH_CALLBACK_PATH}`;
+  return server.oauth.redirectUrl ?? new URL(OAUTH_CALLBACK_PATH, `http://127.0.0.1:${process.env.UI_PORT || "3100"}`).toString();
 }
 
 function createProvider(server: McpServer, options: SessionOptions): StoredOAuthProvider | null {

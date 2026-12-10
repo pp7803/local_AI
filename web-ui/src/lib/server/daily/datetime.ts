@@ -1,5 +1,5 @@
 import "server-only";
-import { normalizeVietnamese } from "../intent";
+import { normalizeVietnamese } from "../text";
 
 export interface LocalDateParts {
   year: number;
@@ -14,7 +14,7 @@ const WEEKDAYS = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ N
 const WEEKDAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
 /** Time zone used for "today/now" answers. Invalid values fall back to the host zone. */
-export function resolveTimeZone(value: string | undefined = process.env.LOCAL_AI_TIMEZONE): string {
+export function resolveTimeZone(value?: string): string {
   const candidate = value?.trim();
   if (candidate) {
     try {

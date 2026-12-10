@@ -9,7 +9,6 @@ import {
   Check,
   Eye,
   EyeOff,
-  LayoutDashboard,
   Loader2,
   LogIn,
   LogOut,
@@ -22,7 +21,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { ThemeSwitcher } from "@/lib/ui/theme";
-import { McpToolRunner, toolDescription, toolLabel, type McpTool } from "@/lib/ui/mcp-tools";
 
 type AuthMode = "none" | "key" | "oauth";
 
@@ -30,7 +28,6 @@ interface McpServerView {
   id: string;
   name: string;
   baseUrl: string;
-  protocol: "legacy" | "streamable";
   authMode: AuthMode;
   hasKey: boolean;
   enabled: boolean;
@@ -90,15 +87,6 @@ async function fetchServers(): Promise<McpServerView[]> {
   return body.servers;
 }
 
-/** Tools of the system-monitor server; `null` when none is set up. Throws with a readable message otherwise. */
-async function fetchTools(): Promise<McpTool[] | null> {
-  const response = await fetch("/api/mcp", { cache: "no-store" });
-  const body = await response.json();
-  if (body.status === "not_configured") return null;
-  if (!response.ok || body.status !== "connected") throw new Error(typeof body.message === "string" ? body.message : typeof body.error?.message === "string" ? body.error.message : "Không tải được danh sách chức năng.");
-  return Array.isArray(body.tools) ? body.tools : [];
-}
-
 function McpPageContent() {
   const params = useSearchParams();
   const formId = useId();
@@ -115,12 +103,6 @@ function McpPageContent() {
       : { kind: "error", text: params.get("message") || "Đăng nhập OAuth không thành công." };
   });
   const [formError, setFormError] = useState<string | null>(null);
-
-  const [tools, setTools] = useState<McpTool[]>([]);
-  const [toolsState, setToolsState] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [toolsError, setToolsError] = useState<string | null>(null);
-  const [runningTool, setRunningTool] = useState<string | null>(null);
-  const [result, setResult] = useState<{ tool: string; status: string; capturedAt?: string | null; data?: unknown; error?: { message?: string } | null } | null>(null);
 
   const loadServers = useCallback(async () => {
     try {
@@ -148,43 +130,6 @@ function McpPageContent() {
   useEffect(() => {
     if (params.get("oauth")) window.history.replaceState(null, "", "/mcp");
   }, [params]);
-
-  const applyTools = useCallback((loaded: McpTool[] | null) => {
-    setTools(loaded ?? []);
-    setToolsState(loaded ? "ready" : "idle");
-  }, []);
-
-  const failTools = useCallback((error: unknown) => {
-    setTools([]);
-    setToolsState("error");
-    setToolsError(error instanceof Error ? error.message : "Không tải được danh sách chức năng.");
-  }, []);
-
-  // Used by the reload buttons; the first load is started by the effect below.
-  const loadTools = useCallback(async () => {
-    setToolsState("loading");
-    setToolsError(null);
-    try {
-      applyTools(await fetchTools());
-    } catch (error) {
-      failTools(error);
-    }
-  }, [applyTools, failTools]);
-
-  const monitor = servers?.find((server) => server.enabled && server.protocol === "legacy") ?? null;
-  const monitorId = monitor?.id ?? null;
-  useEffect(() => {
-    let active = true;
-    if (!monitorId) {
-      void Promise.resolve().then(() => { if (active) { setTools([]); setToolsState("idle"); setResult(null); } });
-    } else {
-      fetchTools().then(
-        (loaded) => { if (active) applyTools(loaded); },
-        (error: unknown) => { if (active) failTools(error); },
-      );
-    }
-    return () => { active = false; };
-  }, [monitorId, applyTools, failTools]);
 
   const openForm = (server?: McpServerView) => {
     setNotice(null);
@@ -338,20 +283,6 @@ function McpPageContent() {
     }
   };
 
-  const runTool = async (name: string, args: Record<string, unknown>) => {
-    setRunningTool(name);
-    setResult(null);
-    try {
-      const response = await fetch("/api/mcp", json("POST", { name, arguments: args }));
-      if (!response.ok) throw new Error(await readError(response));
-      setResult(await response.json());
-    } catch (error) {
-      setResult({ tool: name, status: "error", error: { message: error instanceof Error ? error.message : "Không chạy được chức năng." } });
-    } finally {
-      setRunningTool(null);
-    }
-  };
-
   const count = servers?.length ?? 0;
   const connectedCount = servers?.filter((server) => statusOf(server).text === "Đã kết nối").length ?? 0;
   const pill = servers === null ? { text: "…", cls: "bg-surface-2 text-fg-muted" }
@@ -425,7 +356,6 @@ function McpPageContent() {
                         <h4 className="truncate text-sm font-semibold">{server.name}</h4>
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${status.cls}`}>{status.text}</span>
                         <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-fg-muted">{authLabel(server)}</span>
-                        <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-fg-muted">{server.protocol === "streamable" ? "MCP chuẩn" : "System Monitor"}</span>
                       </div>
                       <p className="mt-1 truncate font-mono text-xs text-fg-subtle" title={server.baseUrl}>{server.baseUrl}</p>
                     </div>
@@ -481,7 +411,7 @@ function McpPageContent() {
               <form className="space-y-4" onSubmit={(event) => void submit(event)} noValidate>
                 <div className="space-y-1.5">
                   <label htmlFor={`${formId}-name`} className="text-sm font-medium">Tên <span className="text-danger" aria-hidden="true">*</span></label>
-                  <input id={`${formId}-name`} value={form.name} onChange={(event) => patchForm({ name: event.target.value })} maxLength={60} placeholder="Ví dụ: SAP, Giám sát máy" className={inputClass} />
+                  <input id={`${formId}-name`} value={form.name} onChange={(event) => patchForm({ name: event.target.value })} maxLength={60} placeholder="Ví dụ: SAP" className={inputClass} />
                 </div>
 
                 <div className="space-y-1.5">
@@ -489,7 +419,7 @@ function McpPageContent() {
                   <input id={`${formId}-url`} type="url" inputMode="url" autoComplete="off" value={form.baseUrl} onChange={(event) => patchForm({ baseUrl: event.target.value })}
                     placeholder={EXAMPLE_URL} aria-describedby={`${formId}-url-help`} className={`${inputClass} font-mono`} />
                   <p id={`${formId}-url-help`} className="text-xs text-fg-subtle">
-                    Địa chỉ kết thúc bằng <code className="font-mono">/mcp</code> là MCP chuẩn (hỗ trợ OAuth), ví dụ máy chủ SAP. Địa chỉ không có <code className="font-mono">/mcp</code> (ví dụ <code className="font-mono">http://127.0.0.1:3011</code>) là máy chủ giám sát hệ thống. Ngoài mạng nội bộ phải dùng https://.
+                    Địa chỉ MCP chuẩn (Streamable HTTP), thường kết thúc bằng <code className="font-mono">/mcp</code>, hỗ trợ OAuth. Ngoài mạng nội bộ phải dùng https://.
                   </p>
                 </div>
 
@@ -503,7 +433,7 @@ function McpPageContent() {
                       </label>
                     ))}
                   </div>
-                  {form.authMode === "oauth" && <p className="text-xs text-fg-subtle">Sau khi lưu, bấm <strong>Đăng nhập</strong> trên thẻ máy chủ để mở trang đăng nhập của máy chủ MCP. Cần địa chỉ kết thúc bằng /mcp.</p>}
+                  {form.authMode === "oauth" && <p className="text-xs text-fg-subtle">Sau khi lưu, bấm <strong>Đăng nhập</strong> trên thẻ máy chủ để mở trang đăng nhập của máy chủ MCP.</p>}
                 </fieldset>
 
                 {form.authMode === "key" && (
@@ -565,75 +495,6 @@ function McpPageContent() {
             </section>
           )}
 
-          {/* System-monitor tools */}
-          {monitor && (
-            <section aria-labelledby="tools-title" className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 id="tools-title" className="text-sm font-semibold">Chức năng đọc thông tin máy ({monitor.name})</h3>
-                <div className="flex items-center gap-1">
-                  <Link href="/dashboard" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-fg-muted hover:bg-surface-2 hover:text-fg">
-                    <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
-                    Bảng theo dõi
-                  </Link>
-                  <button type="button" onClick={() => void loadTools()} disabled={toolsState === "loading"} aria-label="Tải lại danh sách chức năng"
-                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg disabled:opacity-50">
-                    <RefreshCw className={`h-4 w-4 ${toolsState === "loading" ? "animate-spin" : ""}`} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              {toolsState === "loading" && (
-                <div className="space-y-2" aria-busy="true" aria-label="Đang tải">
-                  {[0, 1, 2].map((item) => <div key={item} className="h-16 animate-pulse rounded-xl bg-surface-2" />)}
-                </div>
-              )}
-              {toolsState === "error" && (
-                <div role="alert" className="space-y-2 rounded-xl border border-danger/30 bg-danger-soft p-4 text-sm text-danger">
-                  <p>{toolsError}</p>
-                  <button type="button" onClick={() => void loadTools()} className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-danger/40 px-3 font-medium">
-                    <RefreshCw className="h-4 w-4" aria-hidden="true" /> Thử lại
-                  </button>
-                </div>
-              )}
-              {toolsState === "ready" && tools.length === 0 && (
-                <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-fg-muted">MCP không cung cấp chức năng đọc thông tin nào được phép.</p>
-              )}
-              {toolsState === "ready" && tools.length > 0 && (
-                <div className="space-y-2">
-                  {tools.map((tool) => (
-                    <details key={tool.name} className="group rounded-xl border border-line bg-elevated open:shadow-sm">
-                      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
-                        <div>
-                          <div className="text-sm font-medium">{toolLabel(tool.name)}</div>
-                          <div className="text-xs text-fg-muted">{toolDescription(tool.name)}</div>
-                        </div>
-                        <span className="text-xs text-fg-subtle group-open:hidden">Mở</span>
-                      </summary>
-                      <div className="border-t border-line px-4 py-4">
-                        <McpToolRunner tool={tool} disabled={runningTool !== null} running={runningTool === tool.name} onRun={(args) => void runTool(tool.name, args)} />
-                      </div>
-                    </details>
-                  ))}
-                </div>
-              )}
-
-              {result && (
-                <div role="status" className="space-y-2 rounded-xl border border-line bg-surface p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                    <span className="font-medium">{toolLabel(result.tool)}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${result.status === "success" ? "bg-success-soft text-success" : result.status === "partial" ? "bg-warning-soft text-warning" : "bg-danger-soft text-danger"}`}>
-                      {result.status === "success" ? "Thành công" : result.status === "partial" ? "Một phần" : "Lỗi"}
-                    </span>
-                  </div>
-                  {result.capturedAt && <p className="text-xs text-fg-subtle">Ghi nhận lúc {new Date(result.capturedAt).toLocaleString("vi-VN")}</p>}
-                  {result.error?.message && <p className="text-sm text-danger">{result.error.message}</p>}
-                  {result.data !== undefined && result.data !== null && (
-                    <pre className="max-h-80 overflow-auto rounded-lg bg-code-bg p-3 font-mono text-xs leading-relaxed text-code-fg">{JSON.stringify(result.data, null, 2)}</pre>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
         </div>
       </main>
     </div>

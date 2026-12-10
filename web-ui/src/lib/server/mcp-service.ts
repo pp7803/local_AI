@@ -1,6 +1,5 @@
 import "server-only";
 import { ApiError } from "./errors";
-import { listReadOnlyTools } from "./mcp-client";
 import { patchMcpServer, requireMcpServer, type McpServer } from "./mcp-servers";
 import { inspectStreamable } from "./mcp-streamable";
 
@@ -18,10 +17,6 @@ export function parseServerId(value: string): string {
 
 /** Connects once (never starts a browser sign-in) and reports the tools the server offers. */
 export async function probeMcpServer(server: McpServer, signal: AbortSignal): Promise<ProbeResult> {
-  if (server.protocol === "legacy") {
-    const tools = await listReadOnlyTools(signal, server);
-    return { toolNames: tools.map((tool) => tool.name), serverInstructions: null };
-  }
   const info = await inspectStreamable(server, { signal });
   return { toolNames: info.tools.map((tool) => tool.name), serverInstructions: info.instructions };
 }

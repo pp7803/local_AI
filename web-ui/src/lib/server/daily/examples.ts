@@ -1,6 +1,6 @@
 import "server-only";
 import dataset from "./daily-qa.json";
-import { normalizeVietnamese } from "../intent";
+import { normalizeVietnamese } from "../text";
 
 export interface DailyExample {
   id: string;
