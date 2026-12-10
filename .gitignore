@@ -1,0 +1,42 @@
+# ── Bí mật và trạng thái chạy trên máy (không commit) ───────────────────
+/.local/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ── Model và binary nặng: tải riêng, xem README ───────────────────────────
+/models/*.gguf
+/llama-bin/
+
+# ── MCP System Monitor và LAN: chạy theo máy, không đưa lên Git ───────────
+/mcp-system-monitor/
+/lan.bat
+/scripts/lan-gateway.mjs
+/scripts/lan-mcp.mjs
+/scripts/tests/lan-mcp.test.js
+/Caddyfile.mcp-test
+/mcp-servers.json
+
+# ── Dữ liệu cá nhân (họ tên, email, số điện thoại người thật) ─────────────
+/sep.txt
+/sep-clean.xlsx
+/sep.xlsx
+
+# ── Build, dependency, kết quả chạy ──────────────────────────────────────
+**/node_modules/
+**/.next/
+**/.next-lan/
+**/*.tsbuildinfo
+/eval/private/
+/eval/reports/*.json
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# ── Hệ điều hành và trình soạn thảo ───────────────────────────────────────
+.DS_Store
+Thumbs.db
