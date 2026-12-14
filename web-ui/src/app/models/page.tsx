@@ -62,15 +62,30 @@ const PRESETS: Array<{ label: string; name: string; endpoint: string; models: st
   { label: "LM Studio", name: "LM Studio", endpoint: "http://127.0.0.1:1234/v1", models: [] },
 ];
 
-const GUIDE_STEPS: Array<{ title: string; text: React.ReactNode; command?: string }> = [
+const GUIDE_STEPS: Array<{ title: string; text: React.ReactNode; commands?: string[] }> = [
   {
-    title: "1. Cài Ollama và tải Qwen 0.5B",
-    text: <>Script đi kèm cài Ollama (qua winget nếu chưa có), tải <code className="font-mono">qwen2.5:0.5b</code> (~400 MB) và chạy thử một câu chat. Hoặc tải bộ cài tại <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer" className="text-primary underline">ollama.com/download</a>.</>,
-    command: "powershell -ExecutionPolicy Bypass -File scripts\\setup-ollama.ps1",
+    title: "1. Cài nhanh bằng script (khuyến nghị)",
+    text: <>Mở PowerShell tại thư mục gốc TestAI (nơi có <code>run.bat</code>). Lệnh sẽ cài Ollama nếu chưa có, tải mô hình và gửi một câu chat thử. Nếu thành công, bỏ qua bước 2 và 3.</>,
+    commands: [".\\run.bat ollama"],
   },
-  { title: "2. Hoặc cài thủ công", text: "Mở PowerShell mới sau khi cài để lệnh ollama được nhận.", command: "winget install -e --id Ollama.Ollama" },
-  { title: "3. Tải mô hình", text: "Mô hình nhỏ, chạy được trên máy không có GPU.", command: "ollama pull qwen2.5:0.5b" },
-  { title: "4. Thêm vào Web UI", text: <>Bấm <strong>Thêm nhà cung cấp</strong>, chọn <strong>Ollama (máy này)</strong>, bấm <strong>Tải danh sách model</strong> rồi <strong>Lưu</strong>. Endpoint là <code className="font-mono">{OLLAMA_ENDPOINT}</code>, không cần key.</> },
+  {
+    title: "2. Cài thủ công nếu không dùng script",
+    text: <>Cài bằng WinGet hoặc tải bộ cài Windows từ <a href="https://ollama.com/download" target="_blank" rel="noopener noreferrer" className="text-primary underline">ollama.com/download</a>. Sau khi cài, mở PowerShell mới để cập nhật PATH và kiểm tra phiên bản.</>,
+    commands: ["winget install -e --id Ollama.Ollama --source winget", "ollama --version"],
+  },
+  {
+    title: "3. Khởi động Ollama, tải và thử mô hình",
+    text: <>Ollama thường chạy nền sau khi cài. Chỉ chạy <code>ollama serve</code> nếu Ollama chưa chạy; giữ terminal đó mở và dùng terminal khác để tải mô hình (~400 MB), kiểm tra nó có trong danh sách và thử chat. Gõ <code>/bye</code> để thoát chat thử.</>,
+    commands: ["ollama serve", `ollama pull ${OLLAMA_MODEL}`, "ollama list", `ollama run ${OLLAMA_MODEL}`],
+  },
+  {
+    title: "4. Kết nối với TestAI",
+    text: <>Bấm <strong>Thêm nhà cung cấp</strong> → <strong>Ollama (máy này)</strong>. Endpoint là <code className="font-mono wrap-anywhere">{OLLAMA_ENDPOINT}</code>; để trống API key. Bấm <strong>Tải danh sách model</strong> để kiểm tra kết nối, bảo đảm đã chọn <code>{OLLAMA_MODEL}</code>, rồi bấm <strong>Lưu</strong>.</>,
+  },
+  {
+    title: "5. Chọn mô hình ở trang chat",
+    text: <>Quay lại chat, mở bộ chọn mô hình cạnh ô nhập, chọn <code>{OLLAMA_MODEL}</code> và gửi một câu thử. Qwen 0.5B phù hợp để thử chat offline; để dùng MCP, chọn mô hình hỗ trợ gọi công cụ (function calling).</>,
+  },
 ];
 
 async function readError(response: Response): Promise<string> {
@@ -457,17 +472,26 @@ export default function ModelsPage() {
           <section aria-labelledby="guide-title" className="space-y-3 rounded-2xl border border-line bg-surface p-5">
             <div>
               <h3 id="guide-title" className="text-sm font-semibold">Tự cài Ollama và Qwen 0.5B trên máy này</h3>
-              <p className="mt-1 text-xs text-fg-muted">Chạy offline sau khi tải xong, không cần GPU. Xem thêm <code className="font-mono">docs/ollama.md</code>.</p>
+              <p className="mt-1 text-xs text-fg-muted">Dành cho Windows. Cần Internet và đủ chỗ trống để cài và tải mô hình; sau đó có thể chat offline bằng CPU, không cần GPU.</p>
             </div>
             <ol className="space-y-3">
               {GUIDE_STEPS.map((step) => (
                 <li key={step.title} className="text-sm">
                   <p className="font-medium">{step.title}</p>
                   <p className="mt-0.5 text-[13px] leading-relaxed text-fg-muted">{step.text}</p>
-                  {step.command && <CopyCommand text={step.command} />}
+                  {step.commands?.map((command) => <CopyCommand key={command} text={command} />)}
                 </li>
               ))}
             </ol>
+            <details className="rounded-lg border border-line px-3 text-sm">
+              <summary className="cursor-pointer py-3 font-medium">Xử lý lỗi thường gặp</summary>
+              <ul className="list-disc space-y-2 pb-3 pl-5 text-fg-muted">
+                <li><strong>Không nhận lệnh <code>ollama</code>:</strong> đóng PowerShell, mở lại và chạy <code>ollama --version</code>. Nếu vẫn lỗi, kiểm tra Ollama đã cài xong.</li>
+                <li><strong>Không kết nối được hoặc cổng đã được dùng:</strong> kiểm tra API bên dưới. Nếu có JSON trả về, Ollama đã chạy, không cần mở thêm <code>ollama serve</code>. Nếu không, mở Ollama hoặc kiểm tra ứng dụng nào đang giữ cổng 11434.</li>
+                <li><strong>Không thấy Qwen trong danh sách:</strong> kiểm tra <code>ollama list</code>, chạy lại lệnh tải ở bước 3 rồi tải lại danh sách model trên TestAI.</li>
+              </ul>
+              <div className="pb-3"><CopyCommand text={`Invoke-RestMethod ${OLLAMA_ENDPOINT}/models`} /></div>
+            </details>
           </section>
         </div>
       </main>

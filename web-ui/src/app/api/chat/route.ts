@@ -4,9 +4,8 @@ import { modelHeaders, resolveModel, type ResolvedModel } from "@/lib/server/mod
 import { acquireConcurrency } from "@/lib/server/concurrency";
 import { buildMessages } from "@/lib/server/context";
 import { ApiError, errorResponse } from "@/lib/server/errors";
+import { completeWithMcp, discoverChatTools } from "@/lib/server/mcp-chat";
 import { listMcpServers } from "@/lib/server/mcp-servers";
-import { prepareSapExport } from "@/lib/server/sap-export";
-import { describeSapExport, parseSapExportIntent, validateSapExportParams } from "@/lib/server/sap-intent";
 import { answerDateTime, resolveTimeZone, todayContextLine } from "@/lib/server/daily/datetime";
 import { DAILY_QA_VERSION, findDailyExamples } from "@/lib/server/daily/examples";
 import { answerLiveData } from "@/lib/server/daily/live-data";
@@ -95,32 +94,15 @@ export async function POST(request: Request): Promise<Response> {
 
     const baseMeta: ChatMeta = { requestId, model, promptVersion: LOCAL_AI_PROMPT_VERSION };
 
-    // Needs the SAP MCP server the user added; the export itself runs only after the user confirms in the UI.
-    const sapIntent = parseSapExportIntent(query);
-    if (sapIntent) {
-      if (sapIntent.kind === "clarify") {
-        return deterministicResponse(requestId, sapIntent.message, { ...baseMeta, decision: "clarify" }, body.stream, model);
-      }
-      const checked = validateSapExportParams(sapIntent.params);
-      if (!checked.ok) {
-        return deterministicResponse(requestId, checked.message, { ...baseMeta, decision: "clarify" }, body.stream, model);
-      }
-      const prepared = prepareSapExport(checked.params);
-      return deterministicResponse(requestId, describeSapExport(checked.params), {
-        ...baseMeta,
-        decision: "sap-export-prepare",
-        sapExport: { confirmation: prepared.confirmation, expiresAt: prepared.expiresAt, params: checked.params },
-      }, body.stream, model);
-    }
-
     const now = new Date();
     const timeZone = resolveTimeZone();
-    const clockAnswer = answerDateTime(query, now, timeZone);
+    const guided = listMcpServers().filter((server) => server.enabled);
+    const clockAnswer = guided.length === 0 ? answerDateTime(query, now, timeZone) : null;
     if (clockAnswer) {
       return deterministicResponse(requestId, clockAnswer, { ...baseMeta, decision: "answer", daily: { clock: true } }, body.stream, model);
     }
     // Prices, weather and news change daily and the model has no live data, so say so instead of guessing.
-    const liveAnswer = answerLiveData(query);
+    const liveAnswer = guided.length === 0 ? answerLiveData(query) : null;
     if (liveAnswer) {
       return deterministicResponse(requestId, liveAnswer, { ...baseMeta, decision: "clarify", daily: { liveData: true } }, body.stream, model);
     }
@@ -130,12 +112,14 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const examples = findDailyExamples(query, 2);
-    const guided = listMcpServers().filter((server) => server.enabled);
     scope = createAbortScope(request.signal, REQUEST_DEADLINE_MS);
     release = await acquireConcurrency(scope.signal);
     // The whole conversation is sent; the provider decides how much fits in its context window.
+    const tools = await discoverChatTools(guided, scope.signal);
     const messages = buildMessages(body.messages, {
-      required: [todayContextLine(now, timeZone), mcpInstructionBlock(guided)].filter(Boolean).join("\n"),
+      required: [todayContextLine(now, timeZone), mcpInstructionBlock(guided),
+        guided.length && !tools.length ? "Hiện không tải được công cụ MCP từ các kết nối đang bật. Nếu yêu cầu cần công cụ, nói rõ giới hạn và đề nghị kiểm tra kết nối MCP." : "",
+      ].filter(Boolean).join("\n"),
       optional: [mcpContextBlock(guided), dailyExamplesBlock(examples)].filter(Boolean).join("\n\n"),
     });
     const meta: ChatMeta = {
@@ -143,6 +127,35 @@ export async function POST(request: Request): Promise<Response> {
       decision: "answer",
       ...(examples.length > 0 ? { daily: { version: DAILY_QA_VERSION, exampleIds: examples.map((example) => example.id) } } : {}),
     };
+
+    if (tools.length) {
+      const signal = scope.signal;
+      const answer = await completeWithMcp({ messages, tools, signal, complete: async (history, definitions, toolChoice) => {
+        const response = await fetch(endpointUrl(activeModel.apiBase, "/chat/completions"), {
+          method: "POST",
+          headers: modelHeaders(activeModel),
+          body: JSON.stringify({
+            model: activeModel.model, messages: history, stream: false,
+            temperature: body.temperature, top_p: body.topP,
+            ...(body.maxTokens ? { max_tokens: body.maxTokens } : {}),
+            tools: definitions, tool_choice: toolChoice,
+          }),
+          signal, redirect: "manual", cache: "no-store",
+        });
+        if (response.status >= 300 && response.status < 400) {
+          throw new ApiError("Mô hình chuyển hướng; yêu cầu bị từ chối.", "UPSTREAM_REDIRECT", 502);
+        }
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new ApiError(modelErrorMessage(response.status, activeModel), "MODEL_ERROR", 502);
+        }
+        const text = await readLimitedText(response, COMPLETION_BYTES);
+        try { return JSON.parse(text); }
+        catch { throw new ApiError("Mô hình trả JSON hoàn tất không hợp lệ.", "UPSTREAM_INVALID_RESPONSE", 502); }
+      } });
+      const actualModel = answer.model || model;
+      return deterministicResponse(requestId, answer.content, { ...meta, model: actualModel }, body.stream, actualModel);
+    }
 
     let upstream: Response;
     // Streamed answers must start within STREAM_CONNECT_MS; a non-streamed one only sends headers when it is complete.

@@ -16,7 +16,11 @@ Chỉ nhận một kiểu duy nhất: OpenAI-compatible endpoint. Ollama, LM Stu
 
 ## Cài Ollama và Qwen 0.5B trên Windows
 
+Cần Internet và dung lượng trống để cài Ollama và tải mô hình. Sau khi tải xong, có thể chat offline bằng CPU, không cần GPU.
+
 ### Cách nhanh: một lệnh
+
+Mở PowerShell ở thư mục gốc TestAI (nơi có `run.bat`):
 
 ```powershell
 .\run.bat ollama
@@ -26,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-ollama.ps1
 
 Script sẽ:
 
-1. Tìm `ollama.exe`; nếu chưa có thì cài bằng `winget install -e --id Ollama.Ollama` (có thể hiện hộp thoại UAC).
+1. Tìm `ollama.exe`; nếu chưa có thì cài bằng `winget install -e --id Ollama.Ollama --source winget` (có thể hiện hộp thoại UAC).
 2. Kiểm tra Ollama trả lời tại `http://127.0.0.1:11434`; nếu chưa thì chạy `ollama serve` nền.
 3. Tải `qwen2.5:0.5b` (~400 MB) nếu chưa có.
 4. Gửi một câu chat thử qua `/v1/chat/completions` đúng cách Web UI sẽ gọi.
@@ -36,17 +40,21 @@ Tùy chọn: `-Model qwen2.5:1.5b`, `-OllamaUrl http://192.168.1.20:11434`, `-Sk
 ### Cách thủ công
 
 ```powershell
-winget install -e --id Ollama.Ollama      # hoặc tải bộ cài ở https://ollama.com/download
+winget install -e --id Ollama.Ollama --source winget  # hoặc tải bộ cài ở https://ollama.com/download
 # mở PowerShell mới để nhận lệnh ollama
 ollama pull qwen2.5:0.5b
 ollama list                               # phải thấy qwen2.5:0.5b
 ```
+
+Nếu WinGet báo `Failed when searching source: msstore` hoặc `0x8a15005e` từ nguồn Microsoft Store, dùng lệnh có `--source winget` ở trên. Nếu nguồn `winget` cũng báo lỗi chứng chỉ, dùng bộ cài chính thức tại [ollama.com/download](https://ollama.com/download) hoặc nhờ IT kiểm tra mạng; không tắt xác minh chứng chỉ.
 
 Ollama thường tự chạy nền sau khi cài. Nếu không, chạy `ollama serve` trong một cửa sổ riêng. Kiểm tra nhanh (không qua Web UI):
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:11434/v1/models
 ```
+
+Thử chat trực tiếp bằng `ollama run qwen2.5:0.5b`; gõ `/bye` để thoát. Nếu API đã trả JSON, không cần chạy thêm `ollama serve`. Qwen 0.5B phù hợp để thử chat offline; khi dùng MCP, chọn mô hình hỗ trợ *function calling*.
 
 ## Thêm nhà cung cấp trong Web UI
 

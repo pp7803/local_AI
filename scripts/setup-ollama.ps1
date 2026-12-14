@@ -68,7 +68,8 @@ if (-not $ollama) {
     exit 1
   }
   Write-Host "    Dang cai Ollama bang winget (co the hien hop thoai UAC)..."
-  & winget install -e --id Ollama.Ollama --accept-package-agreements --accept-source-agreements
+  # Ollama is distributed by the winget source; do not query unrelated sources such as msstore.
+  & winget install -e --id Ollama.Ollama --source winget --accept-package-agreements --accept-source-agreements
   if ($LASTEXITCODE -ne 0) {
     Write-Warn2 "winget cai Ollama that bai (ma $LASTEXITCODE). Tai bo cai tai https://ollama.com/download roi chay lai."
     exit 1

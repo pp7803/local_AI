@@ -17,6 +17,7 @@ export interface StreamableTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  idempotentRead?: boolean;
 }
 
 export interface StreamableInfo {
@@ -99,6 +100,7 @@ export async function inspectStreamable(server: McpServer, options: SessionOptio
           name: tool.name.slice(0, 80),
           description: (tool.description ?? "").slice(0, 400),
           inputSchema: tool.inputSchema as Record<string, unknown>,
+          idempotentRead: tool.annotations?.readOnlyHint === true && tool.annotations?.idempotentHint === true,
         });
       }
       cursor = result.nextCursor;

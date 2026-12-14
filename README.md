@@ -71,7 +71,7 @@ Mở **Kết nối MCP** (`/mcp`) và thêm từng máy chủ MCP chuẩn (Strea
 
 Mỗi máy chủ có thể có **Instruction** (quy tắc cho trợ lý khi dùng máy chủ đó) và **Context** (thông tin nền như mã kho, thuật ngữ). Danh sách lưu ở `.local/mcp-servers.json`, ngoài Git. Chat chạy bình thường khi chưa nối MCP nào.
 
-Ví dụ nối MCP SAP của dự án [hpdq_sap_mcp](https://github.com/pp7803/hpdq_sap_mcp): thêm `http://127.0.0.1:3020/mcp`, chọn OAuth rồi đăng nhập bằng key cá nhân. Sau đó gõ “Xuất MB51 kho 1042 từ 01/01/2025 đến 05/01/2025” trong chat để chuẩn bị xuất; chỉ khi bạn bấm **Xác nhận xuất** thì Web UI mới gọi tool của máy chủ SAP.
+Ví dụ nối MCP SAP của dự án [hpdq_sap_mcp](https://github.com/pp7803/hpdq_sap_mcp): thêm `http://127.0.0.1:3020/mcp`, chọn OAuth rồi đăng nhập bằng key cá nhân. Dùng mô hình có hỗ trợ OpenAI-compatible function calling. Chat lấy danh sách tool, mô tả và schema từ các kết nối đang bật; mô hình tự chọn tool, hỏi lại khi thiếu thông tin và có thể gọi trực tiếp khi yêu cầu đã rõ. TestAI không cần quy định từ khóa hoặc mẫu câu riêng cho từng báo cáo.
 
 ## Kiểm thử
 

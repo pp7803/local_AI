@@ -3,7 +3,17 @@ import { randomUUID } from "node:crypto";
 import { ApiError } from "./errors";
 import { callStreamableTool } from "./mcp-streamable";
 import { findServerWithTool } from "./mcp-servers";
-import type { SapExportParams } from "./sap-intent";
+
+/** Payload retained for the legacy confirmation endpoint, not used for chat routing. */
+export interface SapExportParams {
+  storage_location: string;
+  date_from: string;
+  date_to: string;
+  plant?: string;
+  material?: string;
+  batch?: string;
+  movement_type?: string;
+}
 
 /**
  * MB51 export through a SAP MCP server that the user added by URL (tools `sap_xuat_bao_cao` and
