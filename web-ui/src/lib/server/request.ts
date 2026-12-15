@@ -16,7 +16,12 @@ export function assertSameOrigin(request: Request, options: { navigation?: boole
   const requestUrl = new URL(request.url);
   const host = request.headers.get("host");
   let expectedOrigin = requestUrl.origin;
-  if (host) {
+  const lanOrigin = process.env.TESTAI_LAN_ORIGIN;
+  if (lanOrigin) {
+    if (requestUrl.protocol !== "https:" || requestUrl.origin !== lanOrigin || host !== requestUrl.host) {
+      throw new ApiError("Host không khớp địa chỉ HTTPS LAN.", "INVALID_HOST", 403);
+    }
+  } else if (host) {
     try {
       const publicUrl = new URL(`${requestUrl.protocol}//${host}`);
       const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -27,8 +32,7 @@ export function assertSameOrigin(request: Request, options: { navigation?: boole
         throw new ApiError("Host không khớp với địa chỉ yêu cầu.", "INVALID_HOST", 403);
       }
       if (!loopback.has(publicUrl.hostname)) {
-        if (options.navigation) return;
-        throw new ApiError("API chỉ hỗ trợ host local trong phiên bản này.", "INVALID_HOST", 403);
+        throw new ApiError("Chế độ local chỉ chấp nhận địa chỉ loopback.", "INVALID_HOST", 403);
       }
       expectedOrigin = publicUrl.origin;
     } catch (error) {
@@ -36,6 +40,7 @@ export function assertSameOrigin(request: Request, options: { navigation?: boole
       throw new ApiError("Host không hợp lệ.", "INVALID_HOST", 403);
     }
   }
+  if (options.navigation) return;
 
   const origin = request.headers.get("origin");
   if (origin) {

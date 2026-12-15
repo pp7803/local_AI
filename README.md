@@ -15,13 +15,13 @@ Trình duyệt ──► Web UI (Next.js, cổng 3100) ──► các nhà cung 
 - **Hướng dẫn tự cài Ollama + Qwen 0.5B** ngay trong trang Mô hình và trong [docs/ollama.md](./docs/ollama.md).
 - Trả lời ngày giờ theo đồng hồ máy, tra cứu tài liệu dự án (`README.md`, `docs/*.md`), và xuất báo cáo MB51 nếu bạn đã thêm máy chủ MCP SAP.
 
-Những gì **không** có: nginx, `llama-server`, máy chủ MCP tích hợp sẵn, công cụ đọc CPU/RAM, tra cứu web, truy cập LAN.
+Những gì **không** có: nginx, `llama-server`, máy chủ MCP tích hợp sẵn, công cụ đọc CPU/RAM, tra cứu web.
 
 ## Yêu cầu
 
 | Thành phần | Ghi chú |
 |---|---|
-| Windows 10/11 | Launcher là `run.bat`. |
+| Windows 10/11 | `run.bat` chạy local, `lan.bat` chạy HTTPS trên LAN (Windows PowerShell 5.1, .NET Framework 4.8). |
 | Node.js 20.9 trở lên và npm | Chạy Web UI (yêu cầu của Next.js 16). |
 | Một nhà cung cấp AI | Ollama (khuyến nghị) hoặc bất kỳ OpenAI-compatible endpoint. |
 
@@ -46,11 +46,20 @@ copy .env.example .env
 
 | Lệnh | Tác dụng |
 |---|---|
-| `run.bat` hoặc `run.bat ui` | Build và chạy Web UI |
+| `run.bat` hoặc `run.bat ui` | Build và chạy Web UI trên loopback |
+| `lan.bat` | Build riêng và chạy HTTPS trên IPv4 LAN của máy, dùng cùng `UI_PORT` |
 | `run.bat ollama` | Cài Ollama + tải Qwen 0.5B + chạy thử chat (tùy chọn) |
 | `run.bat stop` | In hướng dẫn dừng. Launcher không tự kết thúc tiến trình |
 
 Dừng bằng `Ctrl+C` trong đúng cửa sổ đang chạy. Nếu cổng bị chiếm, launcher dừng và báo cổng; hãy tự kiểm tra tiến trình đang giữ cổng.
+
+### Truy cập từ máy khác qua HTTPS
+
+1. Chạy `lan.bat` trên máy chủ. Nếu cần chạy song song, mở `run.bat` trước. Để chọn card mạng, đặt `$env:LAN_IP = '192.168.1.20'` trong PowerShell bằng IPv4 nội bộ của máy trước khi chạy `.\lan.bat`.
+2. Trên máy khách, mở URL do launcher in ra, ví dụ `https://192.168.1.20:3100`. Chứng chỉ tự ký nên trình duyệt có thể cảnh báo. Đối chiếu dấu vân tay SHA-256 với cửa sổ máy chủ trước khi tin cậy chứng chỉ `.local/lan-<IP>.cer`. Không chia sẻ file `.key`.
+3. Đăng nhập bằng `testai` và mật khẩu trong cửa sổ máy chủ. Mật khẩu đổi mỗi lần chạy. Mọi người đăng nhập đều có thể dùng và sửa cấu hình mô hình, MCP và sử dụng quyền đã lưu của máy chủ.
+
+Chỉ chia sẻ với người tin cậy. Launcher không sửa tường lửa. Nếu bị chặn, chỉ cho phép TCP `UI_PORT` từ các IP cần dùng trên mạng nội bộ, không chuyển tiếp cổng ra Internet.
 
 ## Thêm nhà cung cấp và model
 

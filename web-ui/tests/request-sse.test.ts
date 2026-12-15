@@ -28,6 +28,28 @@ describe("request boundaries", () => {
     }))).not.toThrow();
   });
 
+  it("allows only the configured HTTPS LAN origin and keeps OAuth host checks", () => {
+    const host = "192.168.1.8:3100";
+    const origin = `https://${host}`;
+    const request = new Request(`${origin}/api/chat`, { headers: { host, origin } });
+    const callback = new Request(`${origin}/api/mcp/oauth/callback`, { headers: { host, "sec-fetch-site": "cross-site" } });
+    vi.stubEnv("TESTAI_LAN_ORIGIN", undefined);
+    try {
+      errorCode(() => assertSameOrigin(request), "INVALID_HOST");
+      errorCode(() => assertSameOrigin(callback, { navigation: true }), "INVALID_HOST");
+      vi.stubEnv("TESTAI_LAN_ORIGIN", origin);
+      expect(() => assertSameOrigin(request)).not.toThrow();
+      expect(() => assertSameOrigin(callback, { navigation: true })).not.toThrow();
+      errorCode(() => assertSameOrigin(callback), "CROSS_ORIGIN");
+      errorCode(() => assertSameOrigin(new Request(origin, { headers: { host, origin: `http://${host}` } })), "CROSS_ORIGIN");
+      errorCode(() => assertSameOrigin(new Request(origin, { headers: { host: "localhost:3100" } }), { navigation: true }), "INVALID_HOST");
+      errorCode(() => assertSameOrigin(new Request(`http://${host}`, { headers: { host } })), "INVALID_HOST");
+      errorCode(() => assertSameOrigin(new Request("https://192.168.1.9:3100", { headers: { host: "192.168.1.9:3100" } })), "INVALID_HOST");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     ["foreign origin", { origin: "https://attacker.test" }, "CROSS_ORIGIN"],
     ["opaque origin", { origin: "null" }, "CROSS_ORIGIN"],
